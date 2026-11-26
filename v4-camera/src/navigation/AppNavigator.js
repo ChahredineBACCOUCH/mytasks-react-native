@@ -3,7 +3,10 @@
 // =====================================================================
 //  - En bas : 4 onglets (Accueil, Tâches, Ajouter, Profil)
 //  - Par-dessus les onglets : les écrans "Details" et "Modifier"
+//  - Version 4 : si personne n'est connecté, on affiche seulement
+//    les écrans "Connexion" et "Inscription"
 
+import { ActivityIndicator, View } from 'react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -14,6 +17,9 @@ import TaskListScreen from '../screens/TaskListScreen';
 import TaskDetailsScreen from '../screens/TaskDetailsScreen';
 import TaskFormScreen from '../screens/TaskFormScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import LoginScreen from '../screens/LoginScreen';
+import RegisterScreen from '../screens/RegisterScreen';
+import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../theme';
 
 const Stack = createNativeStackNavigator();
@@ -51,12 +57,34 @@ function Tabs() {
 }
 
 export default function AppNavigator() {
+  const { user, ready } = useAuth();
+
+  // Pendant la lecture de la session sur le téléphone
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+      </View>
+    );
+  }
+
   return (
     <NavigationContainer ref={navigationRef}>
       <Stack.Navigator>
-        <Stack.Screen name="Onglets" component={Tabs} options={{ headerShown: false }} />
-        <Stack.Screen name="Details" component={TaskDetailsScreen} options={{ title: "Détails d'une tâche" }} />
-        <Stack.Screen name="Modifier" component={TaskFormScreen} options={{ title: 'Modifier la tâche' }} />
+        {user ? (
+          // Connecté : l'application
+          <>
+            <Stack.Screen name="Onglets" component={Tabs} options={{ headerShown: false }} />
+            <Stack.Screen name="Details" component={TaskDetailsScreen} options={{ title: "Détails d'une tâche" }} />
+            <Stack.Screen name="Modifier" component={TaskFormScreen} options={{ title: 'Modifier la tâche' }} />
+          </>
+        ) : (
+          // Pas connecté : connexion / inscription
+          <>
+            <Stack.Screen name="Connexion" component={LoginScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="Inscription" component={RegisterScreen} options={{ title: 'Créer un compte' }} />
+          </>
+        )}
       </Stack.Navigator>
     </NavigationContainer>
   );

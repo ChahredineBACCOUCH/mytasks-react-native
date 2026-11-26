@@ -102,6 +102,16 @@ export async function scheduleReminder(task) {
   }
 }
 
+// À la déconnexion : on annule tous les rappels programmés sur ce téléphone
+export async function cancelAllReminders() {
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch (error) {
+    console.log('Annulation des rappels impossible :', error.message);
+  }
+  await AsyncStorage.removeItem(KEY);
+}
+
 // Après un chargement (les tâches peuvent venir d'un autre téléphone) :
 // on programme les rappels qui manquent ou qui ont changé.
 export async function syncReminders(tasks) {

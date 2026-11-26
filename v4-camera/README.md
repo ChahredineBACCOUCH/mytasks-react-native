@@ -142,3 +142,17 @@ server/
 - **Fichiers et commentaires** ont besoin du serveur (pas de mode hors ligne pour eux).
 - **Le contenu des fichiers** est rangé dans `db.json` en base64 : bien pour un projet de cours, pas pour une vraie appli (on utiliserait un stockage de fichiers).
 - **La carte** charge Leaflet et les tuiles depuis Internet : elle ne s'affiche pas hors ligne.
+
+## 7. Comptes utilisateurs et droits (propriétaire / observateur)
+
+- **Connexion / inscription** : [`LoginScreen.js`](src/screens/LoginScreen.js), [`RegisterScreen.js`](src/screens/RegisterScreen.js), état global dans [`AuthContext.js`](src/context/AuthContext.js). Les comptes sont sur le serveur (`/users`). Le mot de passe n'est jamais enregistré : seulement son empreinte SHA-256 (`expo-crypto`, [`services/auth.js`](src/services/auth.js)). La session reste sur le téléphone (clé `currentUser`).
+- **Comptes de test** (dans `server/db.json`) : `sara`, `ali`, `chahredine`, mot de passe `1234`.
+- **Propriétaire** (`ownerId`) : celui qui crée la tâche. Lui seul peut la modifier ou la supprimer.
+- **Observateurs** (`observers` = ids de comptes) : choisis dans la liste des comptes. Ils voient la tâche, peuvent la commenter ou « Ne plus suivre », mais pas la modifier.
+- **Chaque compte ne voit que** les tâches dont il est propriétaire ou observateur (`TasksContext`). Une ancienne tâche sans propriétaire reste visible par tous.
+- **Notification de commentaire** : envoyée au propriétaire et aux observateurs, sauf à l'auteur (`authorId`).
+- **Limite** : la vérification du mot de passe se fait dans l'appli, et `/users` renvoie les empreintes. Un vrai serveur vérifierait le mot de passe lui-même et renverrait un jeton (JWT).
+
+### Correction de la synchronisation
+
+`syncStore.js` utilise maintenant un verrou (`withLock`) et une seule synchronisation à la fois. Avant, un ajout pendant une synchronisation pouvait être perdu, et un même changement pouvait être envoyé deux fois.

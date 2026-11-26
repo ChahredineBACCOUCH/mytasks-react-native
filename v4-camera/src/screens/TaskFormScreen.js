@@ -14,11 +14,13 @@ import ObserversField from '../components/fields/ObserversField';
 import PhotoField from '../components/fields/PhotoField';
 import PlaceField from '../components/fields/PlaceField';
 import ReminderField from '../components/fields/ReminderField';
+import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../context/TasksContext';
 import { COLORS, PRIORITIES, STATUSES } from '../theme';
 
 export default function TaskFormScreen({ route, navigation }) {
-  const { addTask, updateTask, getTask } = useTasks();
+  const { addTask, updateTask, getTask, isOwner } = useTasks();
+  const { user } = useAuth();
 
   // Est-ce qu'on modifie une tâche existante ?
   const id = route.params?.id;
@@ -52,6 +54,12 @@ export default function TaskFormScreen({ route, navigation }) {
   }
 
   async function handleSave() {
+    // Version 4 : seul le propriétaire peut modifier (sécurité en plus du bouton caché)
+    if (isEdit && !isOwner(task)) {
+      setError('Seul le propriétaire peut modifier cette tâche.');
+      return;
+    }
+
     // Validation : le titre est obligatoire
     if (title.trim() === '') {
       setError('Le titre est obligatoire.');
@@ -129,7 +137,11 @@ export default function TaskFormScreen({ route, navigation }) {
       <PlaceField value={location} onChange={setLocation} />
 
       <Text style={styles.label}>Observateurs</Text>
-      <ObserversField value={observers} onChange={setObservers} />
+      <ObserversField
+        value={observers}
+        onChange={setObservers}
+        ownerId={isEdit && task.ownerId ? task.ownerId : user.id}
+      />
 
       <Pressable style={styles.button} onPress={handleSave}>
         <Text style={styles.buttonText}>Enregistrer</Text>

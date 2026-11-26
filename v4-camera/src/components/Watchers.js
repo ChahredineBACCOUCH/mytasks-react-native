@@ -9,7 +9,7 @@
 //
 //  2. COMMENTAIRES : toutes les 15 secondes, il demande au serveur
 //     les commentaires. S'il y en a un nouveau sur une tâche dont JE suis
-//     observateur (et que ce n'est pas moi l'auteur) -> notification.
+//     propriétaire ou observateur, écrit par un AUTRE compte -> notification.
 //
 //  3. CLIC SUR UNE NOTIFICATION : il ouvre l'écran Détails de la tâche.
 
@@ -21,15 +21,16 @@ import { useTasks } from '../context/TasksContext';
 import { navigationRef } from '../navigation/AppNavigator';
 import * as api from '../storage/apiStore';
 import { notifyNow } from '../services/notifications';
-import { getUserName, sameName } from '../services/user';
+import { useAuth } from '../context/AuthContext';
 import { distanceMeters } from '../utils';
 
 const ARRIVED_KEY = 'placeAlerts'; // tâches déjà signalées : { taskId: true }
-const SEEN_KEY = 'seenComments'; // ids des commentaires déjà vus
+const SEEN_KEY = 'seenComments:'; // + id du compte : commentaires déjà vus
 const COMMENTS_EVERY = 15000; // 15 secondes
 
 export default function Watchers() {
-  const { tasks } = useTasks();
+  const { tasks, isOwner, isObserver } = useTasks(); // tasks = les tâches que je vois
+  const { user } = useAuth(); // App.js recrée ce composant à chaque changement de compte
 
   // Les fonctions ci-dessous tournent longtemps : elles lisent toujours
   // la liste à jour grâce à cette ref.
@@ -83,23 +84,22 @@ export default function Watchers() {
   async function checkComments() {
     try {
       const comments = await api.getAllComments();
-      const me = await getUserName();
-      const text = await AsyncStorage.getItem(SEEN_KEY);
+      const text = await AsyncStorage.getItem(SEEN_KEY + user.id);
 
-      if (text !== null && me !== '') {
+      if (text !== null) {
         const seen = JSON.parse(text);
         for (const c of comments) {
-          if (seen.includes(c.id) || sameName(c.author, me)) continue;
+          if (seen.includes(c.id) || c.authorId === user.id) continue; // déjà vu, ou écrit par moi
           const task = tasksRef.current.find((t) => t.id === c.task);
-          const iObserve = task && (task.observers || []).some((n) => sameName(n, me));
-          if (iObserve) {
+          const concerned = task && (isOwner(task) || isObserver(task)); // propriétaire ou observateur
+          if (concerned) {
             await notifyNow('💬 ' + c.author + ' sur « ' + task.title + ' »', c.text, task.id);
           }
         }
       }
       // Tous les commentaires actuels sont maintenant "vus"
       // (la première fois, on ne notifie rien : pas d'avalanche)
-      await AsyncStorage.setItem(SEEN_KEY, JSON.stringify(comments.map((c) => c.id)));
+      await AsyncStorage.setItem(SEEN_KEY + user.id, JSON.stringify(comments.map((c) => c.id)));
     } catch {
       // serveur injoignable : on réessaiera dans 15 secondes
     }

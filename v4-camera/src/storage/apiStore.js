@@ -28,7 +28,9 @@ async function request(path, method = 'GET', body, timeout = 5000) {
     });
 
     if (!response.ok) {
-      throw new Error('Erreur du serveur : ' + response.status);
+      const error = new Error('Erreur du serveur : ' + response.status);
+      error.status = response.status; // le serveur a répondu (ce n'est pas le réseau)
+      throw error;
     }
     return await response.json();
   } finally {
@@ -84,4 +86,24 @@ export async function getAllComments() {
 // Ajouter un commentaire : { id, task, author, text, createdAt }
 export async function addComment(comment) {
   await request('/comments', 'POST', comment);
+}
+
+// =====================================================================
+//  VERSION 4 : UTILISATEURS
+// =====================================================================
+
+// Chercher un utilisateur par son identifiant de connexion
+export async function findUser(username) {
+  const list = await request('/users?username=' + encodeURIComponent(username));
+  return list.find((u) => u.username === username) || null;
+}
+
+// Tous les utilisateurs (pour choisir les observateurs)
+export async function getUsers() {
+  return await request('/users');
+}
+
+// Créer un compte : { id, username, name, passwordHash, createdAt }
+export async function createUser(user) {
+  await request('/users', 'POST', user);
 }

@@ -37,6 +37,18 @@ async function addToQueue(change) {
   await saveQueue(queue);
 }
 
+// ---------- Le "verrou" (version 4) ----------
+// Lire puis réécrire AsyncStorage prend du temps. Si deux opérations se
+// mélangent (ex. un ajout pendant une synchronisation), l'une peut écraser
+// l'autre. withLock() les fait passer l'une APRÈS l'autre, comme une file.
+let lock = Promise.resolve();
+
+function withLock(action) {
+  const result = lock.then(action);
+  lock = result.catch(() => {}); // une erreur ne bloque pas les suivantes
+  return result;
+}
+
 // Nombre de changements pas encore envoyés (affiché dans l'écran Profil)
 export async function countPending() {
   const queue = await getQueue();
@@ -47,26 +59,57 @@ export async function countPending() {
 
 // Envoie les changements en attente au serveur, un par un, dans l'ordre.
 // Retourne true si tout a été envoyé, false sinon.
-export async function syncNow() {
-  const queue = await getQueue();
+//
+// Version 4 : une seule synchronisation à la fois. Si syncNow() est appelée
+// pendant qu'une autre tourne, elle attend simplement la même.
+let running = null;
 
-  while (queue.length > 0) {
+export function syncNow() {
+  if (!running) {
+    running = sendQueue().finally(() => {
+      running = null;
+    });
+  }
+  return running;
+}
+
+async function sendQueue() {
+  while (true) {
+    const queue = await getQueue(); // on relit la file à chaque tour
+    if (queue.length === 0) return true;
     const change = queue[0]; // le plus ancien
 
     try {
-      if (change.type === 'add') await api.addTask(change.task);
-      if (change.type === 'update') await api.updateTask(change.task);
-      if (change.type === 'delete') await api.deleteTask(change.id);
+      await sendChange(change);
     } catch (error) {
       console.log('Synchronisation impossible pour le moment :', error.message);
       return false; // pas d'Internet : on s'arrête, on réessaiera plus tard
     }
 
-    queue.shift(); // envoyé avec succès -> on l'enlève de la file
-    await saveQueue(queue);
+    // Envoyé avec succès -> on l'enlève de la file. On relit la file
+    // (sous verrou) pour ne pas effacer un changement ajouté entre-temps.
+    await withLock(async () => {
+      const fresh = await getQueue();
+      fresh.shift();
+      await saveQueue(fresh);
+    });
   }
+}
 
-  return true;
+async function sendChange(change) {
+  if (change.type === 'add') {
+    try {
+      await api.addTask(change.task);
+    } catch (error) {
+      // Le serveur a répondu une erreur (pas un problème de réseau) :
+      // la tâche existe sans doute déjà (envoi interrompu la dernière fois).
+      // On la remplace avec PUT au lieu de bloquer la file pour toujours.
+      if (!error.status) throw error;
+      await api.updateTask(change.task);
+    }
+  }
+  if (change.type === 'update') await api.updateTask(change.task);
+  if (change.type === 'delete') await api.deleteTask(change.id);
 }
 
 // ---------- Les 4 fonctions utilisées par l'application ----------
@@ -81,8 +124,14 @@ export async function getTasks() {
   if (allSent) {
     try {
       const serverTasks = await api.getTasks();
-      await local.saveTasks(serverTasks); // copie locale à jour
-      return serverTasks;
+      // Sous verrou : si un changement est arrivé entre-temps dans la file,
+      // on garde la copie locale (sinon on l'écraserait).
+      const saved = await withLock(async () => {
+        if ((await getQueue()).length > 0) return false;
+        await local.saveTasks(serverTasks); // copie locale à jour
+        return true;
+      });
+      if (saved) return serverTasks;
     } catch (error) {
       console.log('Serveur injoignable, on utilise les données locales.');
     }
@@ -93,19 +142,25 @@ export async function getTasks() {
 }
 
 export async function addTask(task) {
-  await local.addTask(task); // 1. sur le téléphone
-  await addToQueue({ type: 'add', task: task }); // 2. dans la file
+  await withLock(async () => {
+    await local.addTask(task); // 1. sur le téléphone
+    await addToQueue({ type: 'add', task: task }); // 2. dans la file
+  });
   syncNow(); // 3. on essaie d'envoyer (sans attendre la réponse)
 }
 
 export async function updateTask(task) {
-  await local.updateTask(task);
-  await addToQueue({ type: 'update', task: task });
+  await withLock(async () => {
+    await local.updateTask(task);
+    await addToQueue({ type: 'update', task: task });
+  });
   syncNow();
 }
 
 export async function deleteTask(id) {
-  await local.deleteTask(id);
-  await addToQueue({ type: 'delete', id: id });
+  await withLock(async () => {
+    await local.deleteTask(id);
+    await addToQueue({ type: 'delete', id: id });
+  });
   syncNow();
 }

@@ -1,6 +1,8 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Badge from './Badge';
+import { useAuth } from '../context/AuthContext';
+import { useTasks } from '../context/TasksContext';
 import { COLORS, PRIORITIES, STATUSES } from '../theme';
 
 // Carte qui affiche une tâche (Partie 1 : composant + props + styles)
@@ -10,6 +12,9 @@ import { COLORS, PRIORITIES, STATUSES } from '../theme';
 export default function TaskCard({ task, onPress }) {
   const priority = PRIORITIES[task.priority];
   const status = STATUSES[task.status];
+  const { isOwner } = useTasks(); // Version 4 : mon rôle sur cette tâche
+  const { userName } = useAuth();
+  const observing = !isOwner(task); // je ne suis pas le propriétaire -> j'observe
 
   return (
     <Pressable
@@ -33,6 +38,10 @@ export default function TaskCard({ task, onPress }) {
           {task.location && <Ionicons name="location-outline" size={15} color={COLORS.grey} />}
           {task.files?.length > 0 && <Ionicons name="attach-outline" size={15} color={COLORS.grey} />}
           {task.observers?.length > 0 && <Ionicons name="eye-outline" size={15} color={COLORS.grey} />}
+          {/* Version 4 : une tâche que j'observe affiche son propriétaire */}
+          {observing && (
+            <Text style={styles.observing}>👁 Observateur · de {userName(task.ownerId)}</Text>
+          )}
         </View>
       </View>
 
@@ -68,8 +77,14 @@ const styles = StyleSheet.create({
   },
   icons: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     marginTop: 6,
+  },
+  observing: {
+    color: COLORS.primary,
+    fontSize: 12,
+    fontWeight: '600',
   },
   title: {
     fontSize: 16,

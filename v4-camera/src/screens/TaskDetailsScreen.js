@@ -1,9 +1,10 @@
 // Écran 3 : Détails d'une tâche (infos + modifier + supprimer)
 //
 // Version 4 : photo, rappel, lieu sur la carte, fichiers à télécharger,
-// observateurs (bouton "Suivre") et commentaires.
+// propriétaire, observateurs et commentaires.
+//  - le PROPRIÉTAIRE peut modifier et supprimer la tâche ;
+//  - un OBSERVATEUR peut la lire, la commenter, ou arrêter de la suivre.
 
-import { useEffect, useState } from 'react';
 import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Badge from '../components/Badge';
@@ -12,22 +13,17 @@ import FileList from '../components/FileList';
 import OsmMap from '../components/OsmMap';
 import { useTasks } from '../context/TasksContext';
 import { osmLink } from '../services/osm';
-import { getUserName, sameName } from '../services/user';
+import { useAuth } from '../context/AuthContext';
 import { COLORS, PRIORITIES, STATUSES } from '../theme';
 import { formatDateTime } from '../utils';
 
 export default function TaskDetailsScreen({ route, navigation }) {
   const { id } = route.params; // l'id envoyé par l'écran Liste
-  const { getTask, deleteTask, updateTask } = useTasks();
+  const { getTask, deleteTask, updateTask, isOwner, isObserver } = useTasks();
+  const { user, userName } = useAuth();
   const task = getTask(id);
-  const [me, setMe] = useState(''); // mon nom (écran Profil)
 
-  // Les hooks doivent être appelés AVANT le "return null" ci-dessous
-  useEffect(() => {
-    getUserName().then(setMe);
-  }, []);
-
-  // La tâche vient d'être supprimée : rien à afficher
+  // La tâche vient d'être supprimée (ou je ne la suis plus) : rien à afficher
   if (!task) {
     return null;
   }
@@ -37,7 +33,8 @@ export default function TaskDetailsScreen({ route, navigation }) {
   const date = new Date(task.createdAt).toLocaleDateString('fr-FR');
   const observers = task.observers || [];
   const files = task.files || [];
-  const iFollow = me !== '' && observers.some((n) => sameName(n, me));
+  const owner = isOwner(task); // je suis le propriétaire ?
+  const observer = isObserver(task); // je suis observateur ?
 
   // Demander confirmation avant de supprimer
   function confirmDelete() {
@@ -54,14 +51,19 @@ export default function TaskDetailsScreen({ route, navigation }) {
     ]);
   }
 
-  // Version 4 : devenir (ou ne plus être) observateur de la tâche
-  async function toggleFollow() {
-    if (me === '') {
-      Alert.alert('Ton nom', "Écris d'abord ton nom dans l'onglet Profil.");
-      return;
-    }
-    const newObservers = iFollow ? observers.filter((n) => !sameName(n, me)) : [...observers, me];
-    await updateTask({ ...task, observers: newObservers });
+  // Version 4 : un observateur peut arrêter de suivre la tâche
+  function confirmUnfollow() {
+    Alert.alert('Ne plus suivre', 'Cette tâche disparaîtra de ta liste.', [
+      { text: 'Annuler', style: 'cancel' },
+      {
+        text: 'Ne plus suivre',
+        style: 'destructive',
+        onPress: async () => {
+          const ok = await updateTask({ ...task, observers: observers.filter((o) => o !== user.id) });
+          if (ok) navigation.goBack();
+        },
+      },
+    ]);
   }
 
   return (
@@ -84,6 +86,15 @@ export default function TaskDetailsScreen({ route, navigation }) {
         <View style={styles.infoRow}>
           <Ionicons name="calendar-outline" size={18} color={COLORS.grey} />
           <Text style={styles.info}>Créée le {date}</Text>
+        </View>
+
+        {/* Version 4 : le propriétaire */}
+        <View style={styles.infoRow}>
+          <Ionicons name="person-outline" size={18} color={COLORS.grey} />
+          <Text style={styles.info}>
+            Propriétaire : {task.ownerId ? userName(task.ownerId) : 'aucun (ancienne tâche)'}
+            {owner && task.ownerId ? ' (moi)' : ''}
+          </Text>
         </View>
 
         {/* Version 4 : rappel à une date et une heure */}
@@ -125,12 +136,19 @@ export default function TaskDetailsScreen({ route, navigation }) {
       {/* Version 4 : observateurs */}
       <Section icon="eye-outline" title="Observateurs">
         <Text style={styles.info}>
-          {observers.length > 0 ? observers.join(', ') : 'Personne ne suit cette tâche.'}
+          {observers.length > 0
+            ? observers.map((o) => userName(o) + (o === user.id ? ' (moi)' : '')).join(', ')
+            : 'Personne ne suit cette tâche.'}
         </Text>
-        <Pressable style={styles.follow} onPress={toggleFollow}>
-          <Ionicons name={iFollow ? 'eye-off-outline' : 'eye-outline'} size={18} color={COLORS.primary} />
-          <Text style={styles.followText}>{iFollow ? 'Ne plus suivre' : 'Suivre cette tâche'}</Text>
-        </Pressable>
+        {owner && (
+          <Text style={styles.hint}>Pour ajouter ou retirer un observateur : bouton Modifier.</Text>
+        )}
+        {observer && (
+          <Pressable style={styles.follow} onPress={confirmUnfollow}>
+            <Ionicons name="eye-off-outline" size={18} color={COLORS.primary} />
+            <Text style={styles.followText}>Ne plus suivre cette tâche</Text>
+          </Pressable>
+        )}
       </Section>
 
       {/* Version 4 : commentaires */}
@@ -138,19 +156,28 @@ export default function TaskDetailsScreen({ route, navigation }) {
         <CommentsSection taskId={task.id} />
       </Section>
 
-      <Pressable
-        style={[styles.button, { backgroundColor: COLORS.primary }]}
-        onPress={() => navigation.navigate('Modifier', { id: task.id })}
-      >
-        <Text style={styles.buttonText}>Modifier</Text>
-      </Pressable>
+      {/* Version 4 : seul le propriétaire peut modifier ou supprimer */}
+      {owner ? (
+        <>
+          <Pressable
+            style={[styles.button, { backgroundColor: COLORS.primary }]}
+            onPress={() => navigation.navigate('Modifier', { id: task.id })}
+          >
+            <Text style={styles.buttonText}>Modifier</Text>
+          </Pressable>
 
-      <Pressable
-        style={[styles.button, { backgroundColor: COLORS.danger, marginBottom: 40 }]}
-        onPress={confirmDelete}
-      >
-        <Text style={styles.buttonText}>Supprimer</Text>
-      </Pressable>
+          <Pressable
+            style={[styles.button, { backgroundColor: COLORS.danger, marginBottom: 40 }]}
+            onPress={confirmDelete}
+          >
+            <Text style={styles.buttonText}>Supprimer</Text>
+          </Pressable>
+        </>
+      ) : (
+        <Text style={[styles.hint, { marginBottom: 40, textAlign: 'center' }]}>
+          Tu es observateur : tu peux lire et commenter, mais seul le propriétaire peut modifier.
+        </Text>
+      )}
     </ScrollView>
   );
 }
@@ -248,6 +275,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginTop: 10,
+  },
+  hint: {
+    color: COLORS.grey,
+    fontSize: 12,
+    marginTop: 6,
   },
   followText: {
     color: COLORS.primary,

@@ -2,16 +2,18 @@
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Stats from '../components/Stats';
+import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../context/TasksContext';
 import { COLORS } from '../theme';
 
 export default function HomeScreen({ navigation }) {
   const { tasks } = useTasks();
+  const { user } = useAuth(); // Version 4 : le compte connecté
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>MyTasks</Text>
-      <Text style={styles.subtitle}>Organisez vos tâches, atteignez vos objectifs !</Text>
+      <Text style={styles.subtitle}>Bonjour {user.name} ! Organisez vos tâches, atteignez vos objectifs.</Text>
 
       <Stats tasks={tasks} />
 

@@ -1,52 +1,65 @@
-// Champ "Observateurs" du formulaire : les personnes qui suivent la tâche.
-// Elles reçoivent une notification quand quelqu'un commente la tâche.
-// Props : value (liste de noms), onChange(nouvelleListe)
+// Champ "Observateurs" du formulaire (version 4 avec comptes).
+// On choisit les observateurs parmi les comptes existants (GET /users).
+// Un observateur VOIT la tâche, peut la COMMENTER et reçoit une
+// notification quand quelqu'un d'autre la commente. Il ne peut pas la
+// modifier ni la supprimer (seul le propriétaire le peut).
+//
+// Props : value (liste d'ids), onChange(nouvelleListe), ownerId (exclu de la liste)
 
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { sameName } from '../../services/user';
+import { useAuth } from '../../context/AuthContext';
 import { COLORS } from '../../theme';
 
-export default function ObserversField({ value, onChange }) {
-  const [name, setName] = useState('');
+export default function ObserversField({ value, onChange, ownerId }) {
+  const { users, refreshUsers, userName } = useAuth();
 
-  function handleAdd() {
-    const clean = name.trim();
-    if (clean === '') return;
-    if (!value.some((n) => sameName(n, clean))) {
-      onChange([...value, clean]); // pas de doublon
-    }
-    setName('');
+  // Liste des comptes à jour quand le champ s'affiche
+  useEffect(() => {
+    refreshUsers();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function toggle(id) {
+    if (value.includes(id)) onChange(value.filter((x) => x !== id)); // retirer
+    else onChange([...value, id]); // ajouter
   }
+
+  const candidates = users.filter((u) => u.id !== ownerId); // pas le propriétaire
+  // Anciennes valeurs qui ne sont pas des comptes (ex. un nom tapé en v4 sans comptes)
+  const unknown = value.filter((id) => !users.some((u) => u.id === id));
 
   return (
     <View>
+      {candidates.length === 0 && (
+        <Text style={styles.hint}>Aucun autre compte pour le moment. Crée un deuxième compte pour tester.</Text>
+      )}
+
       <View style={styles.chips}>
-        {value.map((observer) => (
-          <View key={observer} style={styles.chip}>
-            <Ionicons name="eye-outline" size={14} color={COLORS.primary} />
-            <Text style={styles.chipText}>{observer}</Text>
-            <Pressable onPress={() => onChange(value.filter((n) => n !== observer))}>
-              <Ionicons name="close" size={16} color={COLORS.grey} />
+        {candidates.map((u) => {
+          const selected = value.includes(u.id);
+          return (
+            <Pressable key={u.id} style={[styles.chip, selected && styles.selected]} onPress={() => toggle(u.id)}>
+              <Ionicons
+                name={selected ? 'eye' : 'eye-outline'}
+                size={14}
+                color={selected ? COLORS.white : COLORS.primary}
+              />
+              <Text style={[styles.chipText, selected && { color: COLORS.white }]}>
+                {u.name} <Text style={styles.username}>@{u.username}</Text>
+              </Text>
             </Pressable>
-          </View>
+          );
+        })}
+
+        {unknown.map((id) => (
+          <Pressable key={id} style={[styles.chip, styles.unknown]} onPress={() => toggle(id)}>
+            <Text style={styles.chipText}>{userName(id)} (ancien)</Text>
+            <Ionicons name="close" size={14} color={COLORS.grey} />
+          </Pressable>
         ))}
       </View>
-
-      <View style={styles.row}>
-        <TextInput
-          style={styles.input}
-          placeholder="Nom de l'observateur"
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={handleAdd}
-          returnKeyType="done"
-        />
-        <Pressable style={styles.add} onPress={handleAdd}>
-          <Ionicons name="person-add-outline" size={20} color={COLORS.white} />
-        </Pressable>
-      </View>
+      <Text style={styles.hint}>Touche un nom pour l'ajouter ou le retirer.</Text>
     </View>
   );
 }
@@ -56,36 +69,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginBottom: 8,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 4,
+    paddingVertical: 6,
     paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: '#E7F0FD',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.white,
+  },
+  selected: {
+    backgroundColor: COLORS.primary,
+  },
+  unknown: {
+    borderColor: COLORS.border,
   },
   chipText: {
     color: COLORS.primary,
   },
-  row: {
-    flexDirection: 'row',
-    gap: 8,
+  username: {
+    fontSize: 11,
+    opacity: 0.8,
   },
-  input: {
-    flex: 1,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 8,
-    padding: 10,
-  },
-  add: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
+  hint: {
+    color: COLORS.grey,
+    fontSize: 12,
+    marginTop: 6,
   },
 });

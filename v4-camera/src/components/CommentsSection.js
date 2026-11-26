@@ -2,8 +2,9 @@
 //  COMMENTAIRES D'UNE TÂCHE (écran Détails)
 // =====================================================================
 //  Les commentaires sont sur le serveur : GET /comments?task=ID
-//  et POST /comments. Les observateurs de la tâche reçoivent une
-//  notification quand un nouveau commentaire arrive (voir Watchers.js).
+//  et POST /comments. Ils sont signés par le compte connecté.
+//  Le propriétaire et les observateurs de la tâche reçoivent une
+//  notification quand un AUTRE compte commente (voir Watchers.js).
 //
 //  Props : taskId
 
@@ -11,11 +12,12 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as api from '../storage/apiStore';
-import { getUserName } from '../services/user';
+import { useAuth } from '../context/AuthContext';
 import { formatDateTime } from '../utils';
 import { COLORS } from '../theme';
 
 export default function CommentsSection({ taskId }) {
+  const { user } = useAuth(); // l'auteur des commentaires
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
@@ -40,16 +42,11 @@ export default function CommentsSection({ taskId }) {
   async function handleSend() {
     if (text.trim() === '') return;
 
-    const author = await getUserName();
-    if (author === '') {
-      Alert.alert('Ton nom', "Écris d'abord ton nom dans l'onglet Profil pour signer tes commentaires.");
-      return;
-    }
-
     const comment = {
       id: Date.now().toString(),
       task: taskId, // la tâche commentée
-      author: author,
+      authorId: user.id, // qui a écrit (sert pour les notifications)
+      author: user.name, // nom affiché
       text: text.trim(),
       createdAt: new Date().toISOString(),
     };
